@@ -79,7 +79,7 @@
 <div id="app">
   <div id="side">
     <h1>Banner network</h1>
-    <div class="msg" id="version">Version 2026.11.26.7</div>
+    <div class="msg" id="version">Version 2026.12.02.1</div>
     <div class="msg" id="loadmsg">Loading map…</div>
 
     <details class="sec" open><summary>Click on the map</summary>
@@ -215,12 +215,13 @@
   </div>
 </div>
 <script>
-/* hive.js and the map data live in different places in the repo (web/hive, data), on the public
+/* hive.js, mapview.js and the map data live in different places in the repo (web/hive, data), on the public
    site (its root, this page in net/) and in a single-folder artifact: try each, then start. */
 (function () {
   const load = (src) => new Promise((ok, fail) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = fail; document.body.appendChild(s); });
   const first = (list) => list.reduce((p, src) => p.catch(() => load(src)), Promise.reject());
-  first(["../hive/hive.js", "../hive.js", "hive.js"]).then(() => load("net.js")).then(() => load("page.js"))
+  first(["../hive/hive.js", "../hive.js", "hive.js"])
+    .then(() => first(["../hive/mapview.js", "../mapview.js", "mapview.js"])).then(() => load("net.js")).then(() => load("page.js"))
     .catch(() => { document.getElementById("loadmsg").innerHTML = '<span class="err">Could not load the solver scripts.</span>'; });
 })();
 </script>
