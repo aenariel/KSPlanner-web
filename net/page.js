@@ -51,6 +51,7 @@ async function init() {
     for (const n of sm.nodes) staticLabels.push({ u: n.x + 1, v: n.y + 1, text: n.type[0].toUpperCase() + n.type.slice(1), sub: n.x + "," + n.y, min: 9 });
     $("loadmsg").textContent = "";
     loadState();
+    syncKinds();
     if (hq) { view.cu = hq[0] + 1.5; view.cv = hq[1] + 1.5; view.s = 1.2; }
     refreshAll();
     // the CSV kept from the last visit: validate it straight away
@@ -478,8 +479,8 @@ const MODE_HELP = {
 function setMode(m) {
   mode = m;
   for (const b of document.querySelectorAll(".modes button")) b.classList.toggle("on", b.dataset.mode === m);
-  $("modehelp").textContent = MODE_HELP[m];
-  $("modebadge").textContent = "Click: " + { view: "move only", hq: "set HQ", outpost: "outpost state", ebanner: "enemy banner", ehq: "enemy HQ", piece: "scan piece" }[m];
+  // what the mode does, in the line under the map until the pointer moves over a tile
+  $("hover").textContent = MODE_HELP[m];
   saveState();
 }
 for (const b of document.querySelectorAll(".modes button")) b.onclick = () => setMode(b.dataset.mode);
@@ -616,6 +617,13 @@ $("forcecur").onclick = () => {
 // one checkbox per outpost kind (ids kind0..kind11, kept with the other fields)
 $("kinds").innerHTML = Net.KINDS.map((k, i) => '<label class="check"><input id="kind' + i + '" type="checkbox" checked> ' + k + "</label>").join("");
 for (let i = 0; i < Net.KINDS.length; i++) $("kind" + i).addEventListener("change", refreshAll);
+// "No outposts": the kinds don't count (only forced outposts are reached), so their switches rest
+function syncKinds() {
+  const none = $("noOutposts").checked;
+  for (let i = 0; i < Net.KINDS.length; i++) $("kind" + i).disabled = none;
+  $("kall").disabled = none; $("knone").disabled = none;
+}
+$("noOutposts").addEventListener("change", () => { syncKinds(); saveState(); refreshAll(); if (hq && own.banners && own.banners.length) { current = null; evaluateCurrent(); } });
 const setKinds = (on) => { for (let i = 0; i < Net.KINDS.length; i++) $("kind" + i).checked = on; saveState(); refreshAll(); };
 $("kall").onclick = () => setKinds(true);
 $("knone").onclick = () => setKinds(false);
@@ -630,6 +638,7 @@ function options() {
     baseType: $("btype").value, basePerHour: Math.max(0, num("bper", 50000)),
     forced: forced.slice(), excluded: excluded.slice(),
     offKinds: Net.KINDS.filter((k, i) => { const e = $("kind" + i); return e && !e.checked; }),
+    noOutposts: $("noOutposts").checked,
     // your Plains network counts as ground the Badland network keeps off
     enemies: enemies.map((e) => ({ type: e.type, x: e.x, y: e.y })).concat(plainsGround()),
     mask: scanR && scanR.runs.length ? { key: scanR.key, runs: scanR.runs } : null,

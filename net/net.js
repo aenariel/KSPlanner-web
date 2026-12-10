@@ -142,7 +142,8 @@
 
   /* What the network must reach: per kind, every forced outpost of that kind, or else any outpost
      of the kind that is not excluded. Kinds switched off (opts.offKinds, names) are left out unless
-     one of their outposts is forced. A kind whose outposts are all excluded is left out (warning). */
+     one of their outposts is forced. A kind whose outposts are all excluded is left out (warning).
+     opts.noOutposts: resources only, except the forced outposts. */
   function goalsOf(P, opts) {
     const key = (o) => o.x + "," + o.y;
     const forced = new Set((opts.forced || []).map((q) => q[0] + "," + q[1]));
@@ -154,10 +155,11 @@
       const f = all.filter((o) => forced.has(key(o)));
       if (f.length) {
         for (const o of f) goals.push({ k, list: [o], forced: true });
-        if (off.has(KINDS[k])) warnings.push(KINDS[k] + " is switched off, but its forced outpost is still reached");
+        if (off.has(KINDS[k]) && !opts.noOutposts) warnings.push(KINDS[k] + " is switched off, but its forced outpost is still reached");
         continue;
       }
-      if (off.has(KINDS[k])) continue;
+      // with opts.noOutposts only the forced outposts are reached (none forced: none at all)
+      if (off.has(KINDS[k]) || opts.noOutposts) continue;
       const ok = all.filter((o) => !excluded.has(key(o)) && o.ring.length);
       if (ok.length) goals.push({ k, list: ok, forced: false });
       else warnings.push("every " + KINDS[k] + " is excluded or inside enemy territory: left out");

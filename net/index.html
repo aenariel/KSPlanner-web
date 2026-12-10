@@ -24,8 +24,11 @@
   button:hover { background:#343c4d; }
   button.primary { background:var(--acc); color:#1a1a1a; border-color:var(--acc); font-weight:600; width:100%; padding:9px; margin-top:8px; }
   button:disabled { opacity:.5; cursor:default; }
-  .modes { display:grid; grid-template-columns:1fr 1fr; gap:4px; }
-  .modes button.on { background:var(--acc); color:#111; border-color:var(--acc); }
+  #modes { position:absolute; left:8px; top:8px; display:flex; flex-direction:column; gap:4px; }
+  #modes button { display:flex; align-items:center; gap:6px; padding:5px 9px; text-align:left; background:rgba(30,35,45,.88); }
+  #modes .ic { width:1.3em; text-align:center; }
+  #modes button.on { background:var(--acc); color:#111; border-color:var(--acc); }
+  @media (max-width: 760px) { #modes { display:grid; grid-template-columns:auto auto; } #modes .lb { display:none; } #modes button { padding:5px 7px; } }
   .msg { margin-top:8px; color:var(--mute); min-height:20px; }
   .err { color:#ff7b72; }
   .warn { color:#f0ad4e; }
@@ -42,7 +45,6 @@
   label.check input { width:auto; }
   #hover { position:absolute; left:8px; bottom:8px; right:8px; background:rgba(0,0,0,.65); padding:4px 8px; border-radius:6px; font:12px ui-monospace, monospace; pointer-events:none; }
   #zoom { position:absolute; right:8px; top:8px; display:flex; flex-direction:column; gap:4px; }
-  #modebadge { position:absolute; left:8px; top:8px; background:rgba(0,0,0,.65); padding:4px 8px; border-radius:6px; font-size:12px; pointer-events:none; }
   .legend { display:grid; grid-template-columns: 14px 1fr; gap:3px 6px; font-size:12px; color:var(--mute); align-items:center; }
   .sw { width:12px; height:12px; border-radius:2px; }
   .stats div { display:flex; justify-content:space-between; gap:8px; }
@@ -79,20 +81,8 @@
 <div id="app">
   <div id="side">
     <h1>Banner network</h1>
-    <div class="msg" id="version">Version 2026.12.02.1</div>
+    <div class="msg" id="version">Version 2026.12.10.1</div>
     <div class="msg" id="loadmsg">Loading map…</div>
-
-    <details class="sec" open><summary>Click on the map</summary>
-    <div class="modes">
-      <button id="m-view" data-mode="view">Move only</button>
-      <button id="m-hq" data-mode="hq">HQ</button>
-      <button id="m-out" data-mode="outpost">Outposts</button>
-      <button id="m-eb" data-mode="ebanner">Enemy banner</button>
-      <button id="m-eh" data-mode="ehq">Enemy HQ</button>
-      <button id="m-piece" data-mode="piece">Scan piece</button>
-    </div>
-    <div class="msg" id="modehelp"></div>
-    </details>
 
     <details class="sec" open><summary>Your alliance</summary>
     <div class="msg">Paste a KSMapper CSV (optional): its Badland HQ is used, its banners are shown as the current network, and banners and HQs of other tags become enemy territory.</div>
@@ -128,6 +118,7 @@
 
     <details class="sec" open><summary>Outposts</summary>
     <div class="msg">Pick "Outposts" and click one: normal → forced (the network must reach it) → excluded (never used) → normal. Without a forced one, the network takes the cheapest outpost of each kind.</div>
+    <label class="check"><input id="noOutposts" type="checkbox"> No outposts: resources only (forced outposts are still reached)</label>
     <div class="list" id="outlist"></div>
     <div class="msg">Kinds to reach (a forced outpost is reached even if its kind is off):</div>
     <div class="kinds" id="kinds"></div>
@@ -209,7 +200,14 @@
   </div>
   <div id="mapwrap">
     <canvas id="map"></canvas>
-    <div id="modebadge"></div>
+    <div id="modes" class="modes" role="toolbar" aria-label="What a click on the map does">
+      <button id="m-view" data-mode="view" title="Move only: drag and zoom"><span class="ic">✋</span><span class="lb">Move</span></button>
+      <button id="m-hq" data-mode="hq" title="Set the Badland HQ"><span class="ic">🏠</span><span class="lb">HQ</span></button>
+      <button id="m-out" data-mode="outpost" title="Outposts: normal → forced → excluded"><span class="ic">🚩</span><span class="lb">Outpost</span></button>
+      <button id="m-eb" data-mode="ebanner" title="Add or remove an enemy banner"><span class="ic">⚔️</span><span class="lb">E. banner</span></button>
+      <button id="m-eh" data-mode="ehq" title="Add or remove an enemy HQ"><span class="ic">🏰</span><span class="lb">E. HQ</span></button>
+      <button id="m-piece" data-mode="piece" title="Switch a scan piece on or off"><span class="ic">🧩</span><span class="lb">Scan</span></button>
+    </div>
     <div id="zoom"><button id="zin">+</button><button id="zout">−</button><button id="theme" title="Dark or light map">Dark</button><button id="fit" title="Fit the network">Fit</button></div>
     <div id="hover"></div>
   </div>
