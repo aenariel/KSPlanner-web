@@ -609,6 +609,60 @@
     }
   }
 
+  /* Minimums the greedy pass leaves short (nodes of that type too far for its value per banner):
+     a dedicated chain to the cheapest node of each short type, however long, until every minimum
+     is met or the cap is hit. The field grows in steps until a node of a short type is in reach. */
+  function reachShort(st, opts, rand, maxBanners, log, only) {
+    const T = targetsOf(opts);
+    for (let guard = 0; guard < 200 && st.banners.length < maxBanners; guard++) {
+      const short = TYPES.map((_, t) => st.count[t] < T[t] && (!only || only[t]));
+      if (!short.some(Boolean)) return true;
+      const val = makeVal(st, T, opts.surplusWeight != null ? opts.surplusWeight : 0.4);
+      let best = null, bestR = -1, depthUsed = 0;
+      for (const depth of [6, 12, 24, 40]) {
+        const box = netBox(st);
+        const F = field(st, [box[0] - 7 * depth, box[1] - 7 * depth, box[2] + 7 * depth, box[3] + 7 * depth], depth);
+        const cands = [];
+        for (const n of st.P.nodes) {
+          if (st.full[n.i] || !short[n.t]) continue;
+          if (n.x < F.x0 || n.y < F.y0 || n.x >= F.x0 + F.W || n.y >= F.y0 + F.H) continue;
+          const s = nodeSpots(st, F, n);
+          if (s) cands.push({ n, s });
+        }
+        if (!cands.length) continue;
+        cands.sort((a, b) => a.s.cost - b.s.cost);
+        for (const c of cands.slice(0, opts.growTop || 40)) {
+          for (const p of sample(c.s.spots, 4, rand)) {
+            const path = pathTo(st, F, p[0], p[1], val, rand);
+            if (!path.length || st.banners.length + path.length > maxBanners) continue;
+            const r = trialGain(st, path, val) / pathCost(st, path) + rand() * 1e-4;
+            if (r > bestR) { bestR = r; best = path; }
+          }
+        }
+        if (best) { depthUsed = depth; break; }
+      }
+      if (!best) { if (log) log("short minimums: no node of a short type in reach"); return false; }
+      if (log) log("short minimums: chain of " + best.length + " banners (field depth " + depthUsed + "), short " + TYPES.filter((_, t) => short[t]).join(", "));
+      for (const [x, y] of best) addBanner(st, x, y, null);
+    }
+    return TYPES.every((_, t) => st.count[t] >= T[t]);
+  }
+
+  /* Types with a minimum but no node the greedy pass can reach from the HQ (none within
+     opts.growDepth banners): their arms are built first, so the rest can grow off them. */
+  function farTypes(st, opts) {
+    const T = targetsOf(opts), depth = opts.growDepth || 5;
+    const box = netBox(st);
+    const F = field(st, [box[0] - 7 * depth, box[1] - 7 * depth, box[2] + 7 * depth, box[3] + 7 * depth], depth);
+    const near = [false, false, false, false];
+    for (const n of st.P.nodes) {
+      if (near[n.t] || !T[n.t]) continue;
+      if (n.x < F.x0 || n.y < F.y0 || n.x >= F.x0 + F.W || n.y >= F.y0 + F.H) continue;
+      if (st.full[n.i] || nodeSpots(st, F, n)) near[n.t] = true;
+    }
+    return TYPES.map((_, t) => T[t] > 0 && !near[t]);
+  }
+
   // ---------------------------------------------------------------- analysis
   /* For each banner: the nodes that need it (a tile only it covers), articulation (removing it
      cuts banners from the HQ), and the outpost kinds only it keeps. */
@@ -1385,8 +1439,16 @@
     // 0: outposts first, 1: resources around the HQ first, 2 (with a current network): start from it
     const hasEx = st.existing.size > 0;
     const mode = hasEx ? v % 3 : v % 2;
-    if (mode === 1) growResources(st, opts, rand, cap);
     const log = logOf(opts), t0 = Date.now();
+    // arms to the types whose nodes are all far from the HQ come first: the rest grows off them
+    if (opts.armsFirst !== false) {
+      const far = farTypes(st, opts);
+      if (far.some(Boolean)) {
+        log("variant " + v + ": far types first: " + TYPES.filter((_, t) => far[t]).join(", "));
+        reachShort(st, opts, rand, cap, (m) => log("variant " + v + ": " + m), far);
+      }
+    }
+    if (mode === 1) growResources(st, opts, rand, cap);
     const mine = opts.seedBanners || opts.existing || [];
     if (mode === 2) seedExisting(st, mine, cap);
     log("variant " + v + " (" + ["outposts first", "resources first", "from the current network"][mode] + "): start with " + st.banners.length + " banners");
@@ -1394,6 +1456,14 @@
     // the bridges may chain banners of the current network that were cut off: take them back
     if (mode === 2) { const b0 = st.banners.length; seedExisting(st, mine, cap); log("variant " + v + ": outposts linked, " + (st.banners.length - b0) + " current banners chained again"); }
     growResources(st, opts, rand, cap);
+    // minimums still short (their nodes too far for the greedy pass): dedicated chains, then the
+    // greedy pass again around them
+    if (TYPES.some((_, t) => st.count[t] < targetsOf(opts)[t])) {
+      const b0 = st.banners.length;
+      reachShort(st, opts, rand, cap, (m) => log("variant " + v + ": " + m));
+      growResources(st, opts, rand, cap);
+      log("variant " + v + ": short minimums, " + (st.banners.length - b0) + " banners added");
+    }
     if (mode === 2) seedExisting(st, mine, cap);
     const pass1 = summary(st, opts);
     log("variant " + v + ": pass 1 " + pass1.banners + " banners, nodes " + TYPES.map((t) => pass1.nodes[t]).join("/") + " (" + (Date.now() - t0) + " ms)");
