@@ -102,7 +102,7 @@ function hashRuns(r) { let h = 2166136261; for (const v of r) { h ^= v; h = Math
    HQ's and CSV banners' squares, where the icons of your own buildings hide the ground). */
 function buildScan() {
   scanR = null;
-  if (!scan) return;
+  if (!scan) { paintScan(); return; }   // no scan: drop its layer from the map
   const t0 = performance.now();
   const piece = new Int16Array(M * M), unseen = new Uint8Array(M * M), forbid = new Uint8Array(M * M);
   scan.pieces.forEach((p, i) => paintRuns(p.runs, (c) => { piece[c] = i + 1; }));
@@ -188,7 +188,7 @@ function scanChanged() { buildScan(); resplit(); scanList(); saveScanChoice(); r
 function resplit() {
   if (!own.all || !own.all.length) return;
   splitOwn(); buildScan();
-  results = []; sel = -1; $("results").hidden = true; current = null; repair = null;
+  clearResults();
   evaluateCurrent();
 }
 function saveScanChoice() { try { const v = JSON.parse(localStorage.getItem(STATE) || "{}"); v.pieceOn = pieceOn; localStorage.setItem(STATE, JSON.stringify(v)); } catch (e) {} }
@@ -260,7 +260,7 @@ function shown() {
   return { banners: d.design, empty: d.emptyFlags, captured: d.captured, outposts: d.outposts, kept: d._kept, removed: d._removed };
 }
 // colours: green = already built (CSV), yellow = new, faded red = in the CSV but taken down;
-// light shade = captures resources, strong shade = empty (as in the exported CSV)
+// light shade = captures resources, strong shade = bridge (as in the exported CSV)
 const COL = { kept: "#8fe08f", keptEmpty: "#2f9e44", fresh: "#ffe680", freshEmpty: "#f1c40f", removed: "rgba(231,120,120,.75)" };
 const SHADE = { kept: "rgba(90,200,100,.38)", fresh: "rgba(245,180,40,.42)", removed: "rgba(231,90,90,.28)" };
 function territoryOf(banners) {
@@ -548,7 +548,7 @@ $("loadcsv").onclick = () => {
     if ((r[0] !== "banner" && r[0] !== "hq") || r[3] === tag) continue;
     enemies.push({ type: r[0], x: +r[1], y: +r[2], src: "csv" }); ne++;
   }
-  results = []; sel = -1; $("results").hidden = true; current = null; repair = null;
+  clearResults();
   console.log("[csv] " + all.length + " rows, " + ignored.length + " ignored (" + [...ignore].join(" ") + "), tag " + tag + ": " + mineB.length + " banners, Badland HQ " + (h ? h[1] + "," + h[2] : "none") + ", " + own.plainsHqs.length + " Plains HQ(s), " + ne + " enemy rows");
   if (h) { hq = [+h[1], +h[2]]; $("hx").value = hq[0]; $("hy").value = hq[1]; view.cu = hq[0] + 1.5; view.cv = hq[1] + 1.5; }
   buildScan();
@@ -578,7 +578,7 @@ function splitOwn() {
 }
 $("badlandOnly").addEventListener("change", () => {
   if (!own.all || !own.all.length) return;
-  results = []; sel = -1; $("results").hidden = true; current = null; repair = null;
+  clearResults();
   buildScan(); splitOwn(); buildScan(); scanList();
   csvMsg(hq ? ["hq", hq[0], hq[1]] : null, enemies.filter((e) => e.src === "csv").length, 0);
   changed(); evaluateCurrent();
@@ -685,7 +685,7 @@ $("run").onclick = () => {
   if (timer) clearInterval(timer);
   worker = new Worker("worker.js");
   const opts = options();
-  results = []; sel = -1; $("results").hidden = true;
+  clearResults(true);
   $("run").disabled = true; $("prog").style.width = "0";
   const t0 = Date.now();
   let workers = 1, done = 0;
@@ -742,10 +742,10 @@ function statsHtml(d, cmp) {
       { l: "Taken down", v: (x) => (x === current ? 0 : own.banners.length - kept(x)), better: -1 },
     ] : []),
     { l: "Outside Badlands", v: (x) => x.outside || 0, better: -1, title: "Banners in the Plains, Fertile Land or Ruins: avoided right after the banner count" },
-    { l: "Empty", v: (x) => x.empty, better: -1 },
+    { l: "Bridges", v: (x) => x.empty, better: -1, title: "Banners that capture no node on their own: they link the network" },
     ...Net.TYPES.map((t) => ({ l: t[0].toUpperCase() + t.slice(1), ls: "min " + T[t], v: (x) => x.nodes[t], sub: (x) => kph(x.nodes[t]) + "/h", min: T[t], better: 1 })),
     { l: "Outposts", v: (x) => x.goals.filter((g) => g.met).length, sub: (x) => "of " + x.goals.length, better: 1 },
-    { l: "Cost", v: (x) => Math.round(x.cost * 10) / 10, better: -1, title: "Banners (the ones already built count less), plus small extras for banners outside the Badlands and empty banners: what the networks are ranked by" },
+    { l: "Cost", v: (x) => Math.round(x.cost * 10) / 10, better: -1, title: "Banners (the ones already built count less), plus small extras for bridges and banners outside the Badlands: what the networks are ranked by" },
   ];
   const cell = (r, x) => {
     const v = r.v(x), short = r.min != null && v < r.min;
@@ -806,10 +806,18 @@ function listResults() {
   results.forEach((d, i) => {
     const b = document.createElement("button");
     b.className = "design";
-    b.textContent = (d.errors.length ? "Errors · " : "") + d.banners + " banners (" + (d.banners - (d.kept || 0)) + " new) · " + d.empty + " empty · " + nodesTxt(d.nodes) + " · " + d.mode;
+    b.textContent = (d.errors.length ? "Errors · " : "") + d.banners + " banners (" + (d.banners - (d.kept || 0)) + " new) · " + d.empty + " bridges · " + nodesTxt(d.nodes) + " · " + d.mode;
     b.onclick = () => pick(i);
     box.appendChild(b);
   });
+}
+/* Drop the networks found (and, unless keepCurrent, the current network's score), then redraw at
+   once, so the old design's territory never stays on the map until the next pan. */
+function clearResults(keepCurrent) {
+  results = []; sel = -1; $("results").hidden = true;
+  if (!keepCurrent) { current = null; repair = null; }
+  terrCache.ref = null;
+  draw();
 }
 function pick(i) {
   sel = i;

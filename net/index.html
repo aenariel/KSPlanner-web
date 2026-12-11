@@ -81,7 +81,7 @@
 <div id="app">
   <div id="side">
     <h1>Banner network</h1>
-    <div class="msg" id="version">Version 2026.12.11.1</div>
+    <div class="msg" id="version">Version 2026.12.11.2</div>
     <div class="msg" id="loadmsg">Loading map…</div>
 
     <details class="sec" open><summary>Your alliance</summary>
@@ -148,7 +148,7 @@
     <label>Search tries per variant <input id="tries" type="number" value="600" min="0" max="20000" step="100"></label>
     <div class="msg">A fixed number of tries, so the same settings give the same networks on any machine. About 0.05 s a try on a PC without a pasted network (600 ≈ 30 s); with your network, a scan mask or on a phone, several times slower. The bar shows the tries done.</div>
     <label>A banner you already have costs (banners) <input id="exc" type="number" value="0.8" min="0" max="1" step="0.05"></label>
-    <div class="msg">Networks are compared in a strict order: (1) fewer banners, where each banner of the pasted network that stays counts this much instead of 1 (0.8: taking 5 of yours down must save at least 1 banner); (2) then fewer empty banners; (3) then more resource nodes above the minimum; (4) then more of your banners kept. The minimums are always met. A later point never makes up for an earlier one.</div>
+    <div class="msg">Networks are compared in a strict order: (1) fewer banners, where each banner of the pasted network that stays counts this much instead of 1 (0.8: taking 5 of yours down must save at least 1 banner); (2) then fewer bridges (banners that capture no node on their own); (3) then fewer banners outside the Badlands (Plains, Fertile Land, Ruins); (4) then more resource nodes above the minimum; (5) then more of your banners kept. The minimums are always met. A later point never makes up for an earlier one.</div>
     <label>Banner limit <input id="cap" type="number" value="285" min="20" max="285"></label>
     <div class="msg">First, with a pasted network, step 0 fixes its cheap errors (a banner moved up to 2 tiles, or one new banner as a bridge) and the variants start from the fixed network. Each variant: about 4 s to build the network with the most resources, under 0.1 s to take away what isn't needed, then the search tries, which keep lowering the count. The variants run side by side on up to 4 cores (one left free).</div>
     </details>
@@ -165,7 +165,7 @@
       <details class="sec"><summary>Outposts reached</summary>
       <table id="goals"></table></details>
       <details class="sec"><summary>KSMapper CSV (build order)</summary>
-      <div class="msg">Same colours as the map: green, already built; yellow, to build; light shade captures resources, strong shade is empty. Import it into an empty KSMapper map (the tag clashes with your own network).</div>
+      <div class="msg">Same colours as the map: green, already built; yellow, to build; light shade captures resources, strong shade is a bridge. Import it into an empty KSMapper map (the tag clashes with your own network).</div>
       <label class="check"><input id="exportOld" type="checkbox"> Add the banners taken down, in red, with the tag <input id="oldTag" type="text" value="OLD" style="width:70px;margin-left:6px"></label>
       <textarea id="csv" readonly></textarea>
       <div class="row" style="margin-top:6px"><button id="copy">Copy CSV</button><button id="dl">Download</button><span class="msg" id="copymsg"></span></div></details>
@@ -174,8 +174,8 @@
     <details class="sec"><summary>Legend</summary>
     <div class="legend">
       <div class="sw" style="background:#8e44ad"></div><div>Your HQ (15x15 outlined)</div>
-      <div class="sw" style="background:#8fe08f"></div><div>Banner already built (from the CSV); strong green: empty</div>
-      <div class="sw" style="background:#ffe680"></div><div>New banner; strong yellow: empty (no captured node depends on it)</div>
+      <div class="sw" style="background:#8fe08f"></div><div>Banner already built (from the CSV); strong green: bridge</div>
+      <div class="sw" style="background:#ffe680"></div><div>New banner; strong yellow: bridge (captures no node on its own)</div>
       <div class="sw" style="background:rgba(231,120,120,.75)"></div><div>Banner already built, taken down by this network</div>
       <div class="sw" style="background:rgba(90,200,100,.6)"></div><div>Territory of the HQ and of the banners already built</div>
       <div class="sw" style="background:rgba(245,180,40,.6)"></div><div>Territory only new banners hold</div>
