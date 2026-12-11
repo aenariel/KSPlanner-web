@@ -22,10 +22,14 @@
     return out;
   }
 
+  // map zones [x1, y1, x2, y2], inclusive; everything outside the Plains square is Badlands.
+  // The single source for the zones: the map view (mapview.js) and the network solver read them here.
   const ZONES = {
-    king: [594, 594, 605, 605],
-    ruins: [552, 552, 647, 647],     // no alliance buildings
+    plains: [300, 300, 899, 899],
     fertile: [450, 450, 749, 749],   // no HQ
+    ruins: [552, 552, 647, 647],     // no alliance buildings
+    forbidden: [586, 586, 613, 613],
+    king: [594, 594, 605, 605],
   };
 
   function buildWorld(staticMap) {
@@ -54,7 +58,7 @@
     rect(...ZONES.king, 1 | 2 | 4 | 8);
     rect(...ZONES.ruins, 2 | 8);
     rect(...ZONES.fertile, 8);
-    return { terrain, block, nodes: staticMap.nodes, structures: staticMap.structures, nodeSize: ns };
+    return { terrain, block, nodes: staticMap.nodes, structures: staticMap.structures, nodeSize: ns, zones: ZONES };
   }
 
   function hqBlockReason(world, hx, hy) {
@@ -1944,7 +1948,7 @@
     return rows.map((r) => r.join(",")).join("\n") + "\n";
   }
 
-  const api = { buildWorld, hqBlockReason, solve, polishPlain, toCsv, labelCities, idealAvg, idealPattern, rowAverages, marchSecs, MAP };
+  const api = { ZONES, buildWorld, hqBlockReason, solve, polishPlain, toCsv, labelCities, idealAvg, idealPattern, rowAverages, marchSecs, MAP };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Hive = api;
 })(typeof self !== "undefined" ? self : this);

@@ -741,10 +741,11 @@ function statsHtml(d, cmp) {
       { l: "New to build", v: (x) => x.banners - kept(x), better: -1 },
       { l: "Taken down", v: (x) => (x === current ? 0 : own.banners.length - kept(x)), better: -1 },
     ] : []),
+    { l: "Outside Badlands", v: (x) => x.outside || 0, better: -1, title: "Banners in the Plains, Fertile Land or Ruins: avoided right after the banner count" },
     { l: "Empty", v: (x) => x.empty, better: -1 },
     ...Net.TYPES.map((t) => ({ l: t[0].toUpperCase() + t.slice(1), ls: "min " + T[t], v: (x) => x.nodes[t], sub: (x) => kph(x.nodes[t]) + "/h", min: T[t], better: 1 })),
     { l: "Outposts", v: (x) => x.goals.filter((g) => g.met).length, sub: (x) => "of " + x.goals.length, better: 1 },
-    { l: "Cost", v: (x) => Math.round(x.cost * 10) / 10, better: -1, title: "Banners (the ones already built count less), plus the extra for empty banners: what the networks are ranked by" },
+    { l: "Cost", v: (x) => Math.round(x.cost * 10) / 10, better: -1, title: "Banners (the ones already built count less), plus small extras for banners outside the Badlands and empty banners: what the networks are ranked by" },
   ];
   const cell = (r, x) => {
     const v = r.v(x), short = r.min != null && v < r.min;

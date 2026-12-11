@@ -10,12 +10,8 @@ const cv = document.getElementById("map"), g = cv.getContext("2d");
 const C45 = Math.SQRT1_2;
 
 // game zones, outermost first (game coordinates, inclusive)
-const ZONES = [
-  { name: "Plains", r: [300, 300, 899, 899] },
-  { name: "Fertile", r: [450, 450, 749, 749] },
-  { name: "Ruins", r: [552, 552, 647, 647] },
-  { name: "Forbidden", r: [586, 586, 613, 613] },
-];
+// zone names and squares from hive.js (Hive.ZONES), drawn in this order (inner ones over outer)
+const ZONES = [["Plains", "plains"], ["Fertile", "fertile"], ["Ruins", "ruins"], ["Forbidden", "forbidden"]].map(([name, k]) => ({ name, r: Hive.ZONES[k] }));
 const zoneAt = (x, y) => { let z = "Badlands"; for (const q of ZONES) if (x >= q.r[0] && x <= q.r[2] && y >= q.r[1] && y <= q.r[3]) z = q.name; return z; };
 // map themes: mid-tone ground, or a dark one (KSMapper-like); the choice is kept in this browser
 const THEMES = {

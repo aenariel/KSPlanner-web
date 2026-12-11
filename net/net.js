@@ -19,8 +19,10 @@
  * Method: pass 1 builds a network with as many resources as it can (the outposts reached on the
  * way, every bridge chosen to complete nodes), pass 2 takes away every banner the outposts, the
  * links and the resource targets don't need, then a local search removes and re-routes banners
- * while that lowers the cost (banners + emptyWeight per empty banner - surplusValue per node above
- * a type's minimum: the minimum is a floor, more is a bonus). Several variants run (order of the
+ * while that lowers the cost (banners + outsideWeight per banner outside the Badlands + emptyWeight
+ * per empty banner - surplusValue per node above a type's minimum: the minimum is a floor, more is a
+ * bonus; fewer empty banners come before fewer outside, opts.badlandsOrder "beforeEmpty" swaps
+ * them: fewer outside, but more banners and more empty in the tests of 11 Dec 2026). Several variants run (order of the
  * work, choice of outposts) and the cheapest is kept. With a pasted network (opts.existing), step 0
  * first fixes its cheap errors (repairImport: a banner moved up to 2 tiles or one bridge), and one
  * variant in three starts from it, taking back its banners again after each bridge.
@@ -177,7 +179,13 @@
       world, P, hx, hy, goals: G.goals, warnings: G.warnings,
       // banners the alliance already has: cheaper to keep (opts.existingCost, in banners)
       existing: new Set((opts.existing || []).map(([x, y]) => y * MAP + x)),
-      exCost: opts.existingCost != null ? opts.existingCost : PRIO.existing,
+      exCost: opts.existingCost != null ? opts.existingCost : PRIO_EXISTING,
+      // banners outside the Badlands (the Plains square, Fertile Land and Ruins included) cost a
+      // little more: outW in the network cost; fieldOutW in the distance field, so chains are
+      // built through the Badlands too (only when that comes before fewer empty banners)
+      plains: world.zones ? world.zones.plains : null,
+      outW: outsideW(opts),
+      fieldOutW: prioOf(opts) === PRIO_ORDERS.outsideFirst ? outsideW(opts) : 0,
       cov: new Uint16Array(MAP * MAP),       // how many squares (HQ + banners) cover each tile
       occ: new Uint8Array(MAP * MAP),        // HQ and banner tiles
       bid: new Int32Array(MAP * MAP).fill(-1),
@@ -310,26 +318,28 @@
       depth++;
     }
     // weighted: g = cost of the cheapest chain with the fewest banners from the network to a banner
-    // on that tile, a banner costing opts.existingCost where the alliance already has one, else 1.
-    // Among the chains with the fewest banners (the levels), the one through the most built banners
-    // (ex), found level by level with a 15x15 box maximum (near outpost zones, the real links).
-    // Chains with more banners but cheaper are left out: with built banners at 0.8 they would need
-    // 5 built banners per extra one.
+    // on that tile. A banner costs fCost: opts.existingCost where the alliance already has one, else
+    // 1, plus the outside-Badlands surcharge when that comes before fewer empty banners. Among the
+    // chains with the fewest banners (the levels), the one with the largest saving sv = sum of
+    // (1 - cost) over its banners (built banners save, banners outside the Badlands lose a little),
+    // found level by level with a 15x15 box maximum (near outpost zones, the real links). Chains
+    // with more banners but cheaper are left out: with built banners at 0.8 they would need 5 built
+    // banners per extra one.
     const n = W * H, INF = 1e9;
-    const g = new Float64Array(n).fill(INF), cst = new Float64Array(n), ex = new Int16Array(n);
-    const disc = 1 - Math.min(1, Math.max(0, st.exCost));
-    let cheap = false;
+    const g = new Float64Array(n).fill(INF), cst = new Float64Array(n), sv = new Float64Array(n);
+    let weighted = false;
     for (let i = 0; i < n; i++) {
       if (!lvl[i]) continue;
-      const c = bCost(st, x0 + (i % W), y0 + ((i / W) | 0));
+      const c = fCost(st, x0 + (i % W), y0 + ((i / W) | 0));
       cst[i] = c;
-      if (c < 1) { cheap = true; if (lvl[i] === 1) ex[i] = 1; }
+      if (c !== 1) weighted = true;
+      if (lvl[i] === 1) sv[i] = 1 - c;
     }
-    if (cheap && disc > 0) {
+    if (weighted) {
       const a = new Float64Array(n), m = new Float64Array(n), ws = boxMinWork(W, H, 7);
       for (let l = 2; l <= depth; l++) {
         let any = false;
-        for (let i = 0; i < n; i++) { if (lvl[i] === l - 1) { a[i] = -ex[i]; any = true; } else a[i] = INF; }
+        for (let i = 0; i < n; i++) { if (lvl[i] === l - 1) { a[i] = -sv[i]; any = true; } else a[i] = INF; }
         if (!any) break;
         boxMin(a, m, W, H, 7, ws);
         for (let i = 0; i < n; i++) {
@@ -338,20 +348,21 @@
           const gx = x0 + (i % W), gy = y0 + ((i / W) | 0);
           if (nearZone(st, gx, gy)) {
             // the box is only a hint here: the predecessors that really link
-            best = 0;
+            let found = -INF;
             const x = i % W, y = (i / W) | 0;
             for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) {
               const qx = x + dx, qy = y + dy;
               if (qx < 0 || qy < 0 || qx >= W || qy >= H) continue;
               const q = qy * W + qx;
-              if (lvl[q] === l - 1 && ex[q] > best && linkB(st, gx + dx, gy + dy, gx, gy)) best = ex[q];
+              if (lvl[q] === l - 1 && sv[q] > found && linkB(st, gx + dx, gy + dy, gx, gy)) found = sv[q];
             }
+            best = found > -INF ? found : 0;
           }
-          ex[i] = (cst[i] < 1 ? 1 : 0) + best;
+          sv[i] = (1 - cst[i]) + best;
         }
       }
     }
-    for (let i = 0; i < n; i++) if (lvl[i]) g[i] = lvl[i] - disc * ex[i];
+    for (let i = 0; i < n; i++) if (lvl[i]) g[i] = lvl[i] - sv[i];
     const idx = (x, y) => ((x < x0 || y < y0 || x >= x0 + W || y >= y0 + H) ? -1 : (y - y0) * W + x - x0);
     return { x0, y0, W, H, lvl, depth,
       at(x, y) { const i = idx(x, y); return i < 0 ? 0 : lvl[i]; },
@@ -419,7 +430,7 @@
         sqAdd(st, qx - 3, qy - 3, qx + 3, qy + 3, 1, l2);
         for (const e of l2) v += e >= 0 ? val(st.P.nodes[e]) : 0;
         sqAdd(st, qx - 3, qy - 3, qx + 3, qy + 3, -1, null);
-        v += -F.at(qx, qy) * 1e-4 + (F.c(qx, qy) < 1 ? 5e-5 : 0) + rand() * 1e-5;
+        v += -F.at(qx, qy) * 1e-4 + (F.c(qx, qy) < 1 ? 5e-5 : 0) - (outside(st, qx, qy) ? 3e-5 : 0) + rand() * 1e-5;
         if (gq < bestG - 1e-6 || v > bestV) { bestG = Math.min(bestG, gq); bestV = v; best = [qx, qy]; }
       }
       if (!best) break;
@@ -747,25 +758,40 @@
   }
 
   // what a banner on (x, y) costs: 1, or less where the alliance already has one
-  function bCost(st, x, y) { return st.existing.has(y * MAP + x) ? st.exCost : 1; }
+  function outside(st, x, y) { const z = st.plains; return !!z && x >= z[0] && x <= z[2] && y >= z[1] && y <= z[3]; }
+  function bCost(st, x, y) { return (st.existing.has(y * MAP + x) ? st.exCost : 1) + (outside(st, x, y) ? st.outW : 0); }
+  // the same in the distance field (no outside surcharge when fewer empty banners come first)
+  function fCost(st, x, y) { return (st.existing.has(y * MAP + x) ? st.exCost : 1) + (outside(st, x, y) ? st.fieldOutW : 0); }
   function pathCost(st, path) { let c = 0; for (const [x, y] of path) c += bCost(st, x, y); return c; }
 
   /* Strict priorities (Pedro, 26 Nov), as default weights so small they only break ties, each
      level below the one before it: (1) fewer banners; (2) fewer empty banners (1e-3 each, at most
      ~0.3 in all); (3) more nodes above the minimum (2e-6 each); (4) more banners already built kept
      (existingCost 1 - 5e-9). Callers can still pass their own weights. */
-  const PRIO = { empty: 1e-3, surplus: 2e-6, existing: 1 - 5e-9 };
-  const emptyW = (opts) => (opts.emptyWeight != null ? opts.emptyWeight : PRIO.empty);
-  const surplusV = (opts) => (opts.surplusValue != null ? opts.surplusValue : PRIO.surplus);
+  /* Strict priorities as weights: fewer banners (1 each, built ones existingCost), then the two
+     orders below, then more nodes above the minimum, then more built banners kept (PRIO_EXISTING
+     when no existingCost is given). Each level summed over a whole network (285 banners, ~200
+     surplus nodes) stays below one unit of the level above. */
+  const PRIO_ORDERS = {
+    emptyFirst: { empty: 1e-3, outside: 3e-6, surplus: 1e-8 },       // default: fewer empty, then fewer outside
+    outsideFirst: { outside: 5e-4, empty: 1.5e-6, surplus: 5e-9 },   // "beforeEmpty": fewer outside, then fewer empty
+  };
+  const PRIO_EXISTING = 1 - 1e-11;
+  const EPS = 1e-12;   // cost comparisons (costs are summed from counts, so rounding stays far below)
+  const prioOf = (opts) => (opts && opts.badlandsOrder === "beforeEmpty" ? PRIO_ORDERS.outsideFirst : PRIO_ORDERS.emptyFirst);
+  const outsideW = (opts) => (opts && opts.outsideWeight != null ? opts.outsideWeight : prioOf(opts).outside);
+  const emptyW = (opts) => (opts.emptyWeight != null ? opts.emptyWeight : prioOf(opts).empty);
+  const surplusV = (opts) => (opts.surplusValue != null ? opts.surplusValue : prioOf(opts).surplus);
   function surplusOf(st, T) { let s = 0; for (let t = 0; t < 4; t++) s += Math.max(0, st.count[t] - T[t]); return s; }
 
   /* Cost of a network: banners (the ones already built count opts.existingCost), plus emptyWeight
      per empty banner, minus surplusValue per node above the minimum of its type. */
   function costOf(st, A, opts) {
     const empty = A.need.filter((l) => !l.length).length;
-    let c = 0;
-    for (const [x, y] of st.banners) c += bCost(st, x, y);
-    return c + emptyW(opts) * empty - surplusV(opts) * surplusOf(st, targetsOf(opts));
+    // from counts, not a running sum: the small weights must not drown in rounding
+    let built = 0, out = 0;
+    for (const [x, y] of st.banners) { if (st.existing.has(y * MAP + x)) built++; if (outside(st, x, y)) out++; }
+    return (st.banners.length - built) + built * st.exCost + st.outW * out + emptyW(opts) * empty - surplusV(opts) * surplusOf(st, targetsOf(opts));
   }
 
   // verbose logging (one line per step) when opts.verbose; quiet otherwise
@@ -789,7 +815,7 @@
         if (TYPES.some((_, t) => st.count[t] - lost[t] < T[t])) continue;
         const nl = lost[0] + lost[1] + lost[2] + lost[3];
         const gain = bCost(st, st.banners[i][0], st.banners[i][1]) + (nl ? 0 : w) - sv * nl;
-        if (gain <= 1e-9) continue;
+        if (gain <= EPS) continue;
         const key = gain - A.adj[i].length * 1e-3;
         if (key > bestKey) { bestKey = key; best = i; }
       }
@@ -804,7 +830,7 @@
   function pruneChain(st, opts, A, T) {
     const n = st.banners.length, w = emptyW(opts), sv = surplusV(opts);
     const total = () => st.count[0] + st.count[1] + st.count[2] + st.count[3];
-    let best = null, bestGain = 1e-9;
+    let best = null, bestGain = EPS;
     for (let i = 0; i < n; i++) {
       if (A.adj[i].length !== 1 || A.keeps[i].length || !A.reach[i]) continue;
       const chain = [i];
@@ -879,7 +905,7 @@
           moveBanner(st, i, nx, ny);
           const c = check(st, opts);
           const nc = c.errors.length ? 1e9 : costOf(st, c.A, opts);
-          if (nc < cost - 1e-9) { cost = nc; A = c.A; moves++; any = true; break; }
+          if (nc < cost - EPS) { cost = nc; A = c.A; moves++; any = true; break; }
           moveBanner(st, i, x, y);
         }
       }
@@ -975,7 +1001,7 @@
               tried++;
               const c = check(st, opts);
               const nc = c.errors.length ? 1e9 : costOf(st, c.A, opts);
-              if (nc <= cost + 1e-9) { best = [nx, ny]; bestS = sc; bestCost = nc; }
+              if (nc <= cost + EPS) { best = [nx, ny]; bestS = sc; bestCost = nc; }
             }
           }
           moveBanner(st, i, x, y);
@@ -1010,7 +1036,7 @@
       const c = check(st, opts);
       const nc = c.errors.length ? 1e9 : costOf(st, c.A, opts);
       log("cycle " + n + ": grew " + grown + " banners, back to " + st.banners.length + ", cost " + (nc >= 1e9 ? "errors" : nc.toFixed(2)) + " (best " + bestCost.toFixed(2) + ")");
-      if (nc < bestCost - 1e-9) { bestCost = nc; best = snapshot(st); kept++; }
+      if (nc < bestCost - EPS) { bestCost = nc; best = snapshot(st); kept++; }
       else resetTo(st, best);
     }
     log("cycles: " + n + " run, " + kept + " kept, best cost " + bestCost.toFixed(2) + ", " + (Date.now() - t0) + " ms");
@@ -1044,14 +1070,14 @@
     const out = () => { report(); return outRaw(); };
     // keep the state as it is now? (cost already checked: no errors)
     const accept = (nc) => {
-      if (nc < cost - 1e-9) return "gain";
-      if (nc <= cost + 1e-9 && side < maxSide) { const g = sigOf(); if (!seen.has(g)) { seen.add(g); return "side"; } }
+      if (nc < cost - EPS) return "gain";
+      if (nc <= cost + EPS && side < maxSide) { const g = sigOf(); if (!seen.has(g)) { seen.add(g); return "side"; } }
       return null;
     };
     const took = (kind, nc) => {
       if (kind === "gain") { stats.gains++; side = 0; seen.add(sigOf()); } else { stats.sideways++; side++; }
       cost = nc;
-      if (cost < best.cost - 1e-9) best = { cost, banners: snapshot(st) };
+      if (cost < best.cost - EPS) best = { cost, banners: snapshot(st) };
     };
     const evalNow = () => { const c = check(st, opts); return c.errors.length ? null : costOf(st, c.A, opts); };
     // progress for the page: tries done so far (every 25)
@@ -1098,13 +1124,13 @@
           if (moved) {
             stats.spread += moved; changed = true;
             cost = costOf(st, analyse(st), opts); seen.add(sigOf());
-            if (cost < best.cost - 1e-9) best = { cost, banners: snapshot(st) };
+            if (cost < best.cost - EPS) best = { cost, banners: snapshot(st) };
           }
         }
         lastSpread = new Set(st.banners.map(([x, y]) => y * MAP + x));
       }
     }
-    if (best.cost < cost - 1e-9) resetTo(st, best.banners);
+    if (best.cost < cost - EPS) resetTo(st, best.banners);
     const ms = Date.now() - t0;
     log("pass 3: " + stats.rounds + " round(s), " + stats.tries + " arm tries (" + stats.gains + " gains, " + stats.sideways + " neutral steps), " +
       stats.addTries + " one-more tries (" + stats.adds + " kept), " + stats.restoreTries + " restore tries (" + stats.restored + " kept), " + stats.spread + " banners spread, best cost " + best.cost.toFixed(2) + ", " + ms + " ms");
@@ -1397,6 +1423,7 @@
     return {
       goals, captured, warnings, onEnemy, cutGroups,
       kept: st.banners.filter(([x, y]) => st.existing.has(y * MAP + x)).length,
+      outside: st.banners.filter(([x, y]) => outside(st, x, y)).length,
       banners: st.banners.length,
       empty: empty.filter(Boolean).length,
       cost: costOf(st, c.A, opts),
@@ -1487,7 +1514,7 @@
     // last chance for banners already built: put back any group that lowers the cost
     {
       let cost = costOf(st, analyse(st), opts);
-      restoreExisting(st, opts, () => false, (nc) => { if (nc < cost - 1e-9) { cost = nc; return true; } return false; }, { restoreTries: 0 });
+      restoreExisting(st, opts, () => false, (nc) => { if (nc < cost - EPS) { cost = nc; return true; } return false; }, { restoreTries: 0 });
     }
     if (opts.spread !== false) spreadNew(st, opts);
     const s = summary(st, opts);
